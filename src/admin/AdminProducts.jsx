@@ -1,6 +1,6 @@
 
 import React, { useState } from "react";
-import productsData from "../data/products";
+import productsData from "../data/Products";
 
 function AdminProducts() {
   const [products, setProducts] = useState(() => {
