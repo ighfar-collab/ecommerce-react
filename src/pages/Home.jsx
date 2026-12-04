@@ -4,7 +4,7 @@ import ProductCard from "../components/ProductCard";
 import api from "../services/api";
 import "./Home.css";
 
-const categories = [
+const CATEGORIES = [
   "All",
   "Fashion",
   "Shoes",
@@ -19,16 +19,14 @@ function Home() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
 
-  // =====================================
-  // FETCH PRODUCTS FROM LARAVEL API
-  // =====================================
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,11 +37,17 @@ function Home() {
         setError("");
 
         const params = {
-          search: search.trim() || undefined,
-          category: category === "All" ? undefined : category,
           page: currentPage,
           per_page: PER_PAGE,
         };
+
+        if (search.trim()) {
+          params.search = search.trim();
+        }
+
+        if (category !== "All") {
+          params.category = category;
+        }
 
         const response = await api.get("/products", {
           params,
@@ -52,13 +56,11 @@ function Home() {
 
         const result = response.data;
 
-        // Laravel paginator:
-        // { data: { data: [], current_page, last_page, total } }
+        // Format API Laravel:
+        // response.data.data.data = daftar produk
+        // response.data.data.current_page = halaman aktif
 
-        // Non-paginated API:
-        // { success: true, data: [] }
-
-        const pagination = result.data;
+        const pagination = result?.data;
 
         const productList = Array.isArray(pagination)
           ? pagination
@@ -69,7 +71,7 @@ function Home() {
         setProducts(productList);
 
         setCurrentPage(
-          Number(pagination?.current_page) || currentPage
+          Number(pagination?.current_page) || 1
         );
 
         setLastPage(
@@ -79,11 +81,16 @@ function Home() {
         setTotalProducts(
           Number(pagination?.total) || productList.length
         );
-
       } catch (err) {
-        if (err.name === "CanceledError") return;
+        if (
+          controller.signal.aborted ||
+          err.code === "ERR_CANCELED" ||
+          err.name === "CanceledError"
+        ) {
+          return;
+        }
 
-        console.error("Fetch products error:", err);
+        console.error("Gagal mengambil produk:", err);
 
         setProducts([]);
         setLastPage(1);
@@ -91,9 +98,9 @@ function Home() {
 
         setError(
           err.response?.data?.message ||
-          "Gagal mengambil data produk. Silakan coba kembali."
+          err.message ||
+          "Gagal mengambil data produk. Silakan coba lagi."
         );
-
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -101,39 +108,22 @@ function Home() {
       }
     };
 
-    // Debounce search agar tidak request setiap ketikan
-    const timer = setTimeout(() => {
-      fetchProducts();
-    }, 350);
+    fetchProducts();
 
     return () => {
-      clearTimeout(timer);
       controller.abort();
     };
+  }, [search, category, currentPage, retry]);
 
-  }, [search, category, currentPage]);
-
-  // =====================================
-  // SEARCH HANDLER
-  // =====================================
-
-  const handleSearch = (value) => {
-    setSearch(value);
+  const handleSearch = (event) => {
+    setSearch(event.target.value);
     setCurrentPage(1);
   };
 
-  // =====================================
-  // CATEGORY HANDLER
-  // =====================================
-
-  const handleCategory = (value) => {
-    setCategory(value);
+  const handleCategory = (selectedCategory) => {
+    setCategory(selectedCategory);
     setCurrentPage(1);
   };
-
-  // =====================================
-  // RESET FILTER
-  // =====================================
 
   const handleReset = () => {
     setSearch("");
@@ -141,400 +131,277 @@ function Home() {
     setCurrentPage(1);
   };
 
-  // =====================================
-  // PAGINATION
-  // =====================================
-
-  const handlePageChange = (page) => {
-    if (page < 1 || page > lastPage) return;
-
-    setCurrentPage(page);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+  const handleRetry = () => {
+    setRetry((value) => value + 1);
   };
 
-  // =====================================
-  // PAGINATION NUMBERS
-  // =====================================
-
-  const getPaginationNumbers = () => {
-    const pages = [];
-    const start = Math.max(1, currentPage - 2);
-    const end = Math.min(lastPage, currentPage + 2);
-
-    for (let i = start; i <= end; i++) {
-      pages.push(i);
+  const handlePrevious = () => {
+    if (currentPage > 1) {
+      setCurrentPage((page) => page - 1);
     }
+  };
 
-    return pages;
+  const handleNext = () => {
+    if (currentPage < lastPage) {
+      setCurrentPage((page) => page + 1);
+    }
   };
 
   return (
-    <div className="home-page">
+    <main className="home-page">
 
-      {/* ================================
-          HERO SECTION
-      ================================= */}
-
-      <section className="shop-hero">
+      {/* HERO SECTION */}
+      <section className="hero-section">
         <div className="container">
-          <div className="row align-items-center">
-
-            <div className="col-lg-7">
-              <span className="hero-label">
-                WELCOME TO SHOPPRO
-              </span>
-
-              <h1>
-                Discover Your
-                <span> Perfect Style</span>
-              </h1>
-
-              <p>
-                Temukan berbagai produk berkualitas dengan
-                harga terbaik. Belanja mudah, cepat, dan
-                nyaman hanya di ShopPro.
-              </p>
-
-              <a href="#products" className="btn btn-primary btn-lg">
-                Explore Products
-                <i className="bi bi-arrow-right ms-2"></i>
-              </a>
-            </div>
-
-            <div className="col-lg-5 text-center mt-4 mt-lg-0">
-              <div className="hero-icon">
-                <i className="bi bi-bag-heart"></i>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      {/* ================================
-          FEATURES
-      ================================= */}
-
-      <section className="container py-4">
-        <div className="row g-3">
-
-          <div className="col-md-4">
-            <div className="feature-box">
-              <i className="bi bi-truck"></i>
-              <div>
-                <h6>Fast Delivery</h6>
-                <small>Pengiriman cepat dan aman</small>
-              </div>
-            </div>
-          </div>
-
-          <div className="col-md-4">
-            <div className="feature-box">
-              <i className="bi bi-shield-check"></i>
-              <div>
-                <h6>Secure Payment</h6>
-                <small>Transaksi aman dan terpercaya</small>
-              </div>
-            </div>
-          </div>
-
-          <div className="col-md-4">
-            <div className="feature-box">
-              <i className="bi bi-headset"></i>
-              <div>
-                <h6>Customer Support</h6>
-                <small>Layanan pelanggan terbaik</small>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-      {/* ================================
-          PRODUCTS SECTION
-      ================================= */}
-
-      <section className="container py-5" id="products">
-
-        {/* SECTION TITLE */}
-
-        <div className="text-center mb-4">
-          <span className="text-primary fw-semibold">
-            OUR COLLECTION
-          </span>
-
-          <h2 className="fw-bold mt-2">
-            Explore Our Products
-          </h2>
-
-          <p className="text-muted">
-            Temukan produk favoritmu di ShopPro.
-          </p>
-        </div>
-
-        {/* SEARCH */}
-
-        <div className="row justify-content-center mb-4">
-          <div className="col-lg-6">
-
-            <div className="search-box">
-              <i className="bi bi-search"></i>
-
-              <input
-                type="text"
-                className="form-control"
-                placeholder="Cari nama produk..."
-                value={search}
-                onChange={(e) =>
-                  handleSearch(e.target.value)
-                }
-              />
-
-              {search && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  onClick={() => handleSearch("")}
-                  aria-label="Hapus pencarian"
-                >
-                  <i className="bi bi-x-circle"></i>
-                </button>
-              )}
-
-            </div>
-
-          </div>
-        </div>
-
-        {/* CATEGORY FILTER */}
-
-        <div className="category-filter mb-4">
-
-          {categories.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={`category-btn ${
-                category === item ? "active" : ""
-              }`}
-              onClick={() => handleCategory(item)}
-            >
-              {item}
-            </button>
-          ))}
-
-        </div>
-
-        {/* RESULT INFORMATION */}
-
-        <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-
-          <div>
-            <h5 className="fw-bold mb-1">
-              {category === "All" ? "All Products" : category}
-            </h5>
-
-            <small className="text-muted">
-              {loading
-                ? "Memuat produk..."
-                : `${totalProducts} produk ditemukan`}
-            </small>
-          </div>
-
-          {(search || category !== "All") && (
-            <button
-              type="button"
-              className="btn btn-outline-secondary btn-sm"
-              onClick={handleReset}
-            >
-              <i className="bi bi-arrow-counterclockwise me-1"></i>
-              Reset Filter
-            </button>
-          )}
-
-        </div>
-
-        {/* ERROR STATE */}
-
-        {error && (
-          <div className="alert alert-danger text-center">
-            <i className="bi bi-exclamation-triangle me-2"></i>
-            {error}
-
-            <div className="mt-2">
-              <button
-                className="btn btn-sm btn-danger"
-                onClick={() => {
-                  setCurrentPage(1);
-                  setSearch((value) => value);
-                  setCategory((value) => value);
-                }}
-              >
-                Coba lagi
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* LOADING */}
-
-        {loading && (
-          <div className="text-center py-5">
-            <div
-              className="spinner-border text-primary"
-              role="status"
-            ></div>
-
-            <p className="text-muted mt-3">
-              Loading products...
-            </p>
-          </div>
-        )}
-
-        {/* PRODUCT GRID */}
-
-        {!loading && !error && products.length > 0 && (
-
-          <div className="row g-4">
-
-            {products.map((product) => (
-              <div
-                className="col-6 col-md-4 col-lg-3"
-                key={product.id}
-              >
-                <ProductCard product={product} />
-              </div>
-            ))}
-
-          </div>
-        )}
-
-        {/* EMPTY STATE */}
-
-        {!loading && !error && products.length === 0 && (
-
-          <div className="empty-products text-center py-5">
-
-            <i className="bi bi-search"></i>
-
-            <h4 className="fw-bold mt-3">
-              Produk Tidak Ditemukan
-            </h4>
-
-            <p className="text-muted">
-              Maaf, produk yang kamu cari belum tersedia.
-            </p>
-
-            <button
-              className="btn btn-primary"
-              onClick={handleReset}
-            >
-              Lihat Semua Produk
-            </button>
-
-          </div>
-        )}
-
-        {/* PAGINATION */}
-
-        {!loading && !error && lastPage > 1 && (
-
-          <nav className="mt-5" aria-label="Product pagination">
-
-            <ul className="pagination justify-content-center flex-wrap">
-
-              <li className={`page-item ${
-                currentPage === 1 ? "disabled" : ""
-              }`}>
-                <button
-                  className="page-link"
-                  onClick={() =>
-                    handlePageChange(currentPage - 1)
-                  }
-                  disabled={currentPage === 1}
-                >
-                  <i className="bi bi-chevron-left"></i>
-                </button>
-              </li>
-
-              {getPaginationNumbers().map((page) => (
-
-                <li
-                  key={page}
-                  className={`page-item ${
-                    currentPage === page ? "active" : ""
-                  }`}
-                >
-                  <button
-                    className="page-link"
-                    onClick={() => handlePageChange(page)}
-                  >
-                    {page}
-                  </button>
-                </li>
-
-              ))}
-
-              <li className={`page-item ${
-                currentPage === lastPage ? "disabled" : ""
-              }`}>
-                <button
-                  className="page-link"
-                  onClick={() =>
-                    handlePageChange(currentPage + 1)
-                  }
-                  disabled={currentPage === lastPage}
-                >
-                  <i className="bi bi-chevron-right"></i>
-                </button>
-              </li>
-
-            </ul>
-
-          </nav>
-        )}
-
-      </section>
-
-      {/* ================================
-          PROMOTION SECTION
-      ================================= */}
-
-      <section className="container pb-5">
-        <div className="promo-section">
-
-          <div>
-            <span className="badge bg-light text-primary mb-3">
-              SHOPPRO SPECIAL
+          <div className="hero-content">
+            <span className="hero-badge">
+              Welcome to ShopPro
             </span>
 
-            <h2 className="fw-bold">
-              Upgrade Your Shopping Experience
+            <h1>
+              Discover Your
+              <br />
+              <span>Perfect Style</span>
+            </h1>
+
+            <p>
+              Temukan berbagai produk berkualitas
+              dengan harga terbaik hanya di ShopPro.
+            </p>
+
+            <a href="#products" className="hero-button">
+              Belanja Sekarang
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* FEATURES */}
+      <section className="features-section">
+        <div className="container">
+          <div className="features-grid">
+
+            <div className="feature-item">
+              <div className="feature-icon">🚚</div>
+              <div>
+                <h4>Free Shipping</h4>
+                <p>Pengiriman mudah</p>
+              </div>
+            </div>
+
+            <div className="feature-item">
+              <div className="feature-icon">💳</div>
+              <div>
+                <h4>Secure Payment</h4>
+                <p>Pembayaran aman</p>
+              </div>
+            </div>
+
+            <div className="feature-item">
+              <div className="feature-icon">⭐</div>
+              <div>
+                <h4>Best Quality</h4>
+                <p>Produk berkualitas</p>
+              </div>
+            </div>
+
+            <div className="feature-item">
+              <div className="feature-icon">🎧</div>
+              <div>
+                <h4>24/7 Support</h4>
+                <p>Layanan pelanggan</p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      {/* PRODUCTS */}
+      <section className="products-section" id="products">
+        <div className="container">
+
+          <div className="section-heading">
+            <div>
+              <span className="section-subtitle">
+                Our Collection
+              </span>
+
+              <h2>Featured Products</h2>
+
+              <p>
+                Temukan produk pilihan terbaik untuk Anda.
+              </p>
+            </div>
+          </div>
+
+          {/* SEARCH */}
+          <div className="product-toolbar">
+
+            <div className="search-box">
+              <input
+                type="text"
+                placeholder="Cari produk..."
+                value={search}
+                onChange={handleSearch}
+              />
+
+              <span className="search-icon">🔍</span>
+            </div>
+
+            <button
+              type="button"
+              className="reset-button"
+              onClick={handleReset}
+            >
+              Reset Filter
+            </button>
+
+          </div>
+
+          {/* CATEGORIES */}
+          <div className="category-list">
+            {CATEGORIES.map((item) => (
+              <button
+                type="button"
+                key={item}
+                className={
+                  category === item
+                    ? "category-button active"
+                    : "category-button"
+                }
+                onClick={() => handleCategory(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {/* PRODUCT COUNT */}
+          {!loading && !error && (
+            <div className="product-count">
+              Menampilkan {products.length} dari{" "}
+              {totalProducts} produk
+            </div>
+          )}
+
+          {/* LOADING */}
+          {loading && (
+            <div className="loading-state">
+              <div className="loading-spinner"></div>
+              <p>Memuat produk...</p>
+            </div>
+          )}
+
+          {/* ERROR */}
+          {!loading && error && (
+            <div className="error-state">
+              <div className="error-icon">⚠️</div>
+
+              <h3>Gagal Memuat Produk</h3>
+
+              <p>{error}</p>
+
+              <button
+                type="button"
+                className="retry-button"
+                onClick={handleRetry}
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {/* PRODUCT GRID */}
+          {!loading && !error && products.length > 0 && (
+            <div className="product-grid">
+              {products.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* EMPTY STATE */}
+          {!loading && !error && products.length === 0 && (
+            <div className="empty-state">
+              <div className="empty-icon">📦</div>
+
+              <h3>Produk Tidak Ditemukan</h3>
+
+              <p>
+                Coba gunakan kata kunci atau kategori lainnya.
+              </p>
+
+              <button
+                type="button"
+                className="retry-button"
+                onClick={handleReset}
+              >
+                Lihat Semua Produk
+              </button>
+            </div>
+          )}
+
+          {/* PAGINATION */}
+          {!loading &&
+            !error &&
+            products.length > 0 &&
+            lastPage > 1 && (
+              <div className="pagination">
+
+                <button
+                  type="button"
+                  onClick={handlePrevious}
+                  disabled={currentPage <= 1}
+                >
+                  ← Previous
+                </button>
+
+                <span>
+                  Halaman {currentPage} dari {lastPage}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={currentPage >= lastPage}
+                >
+                  Next →
+                </button>
+
+              </div>
+            )}
+
+        </div>
+      </section>
+
+      {/* PROMO SECTION */}
+      <section className="promo-section">
+        <div className="container">
+          <div className="promo-content">
+            <span>Special Offer</span>
+
+            <h2>
+              Upgrade Your
+              <br />
+              Everyday Style
             </h2>
 
             <p>
-              Temukan koleksi produk pilihan dengan
-              pengalaman belanja yang lebih mudah.
+              Temukan produk favorit Anda sekarang.
             </p>
+
+            <a href="#products" className="promo-button">
+              Explore Products
+            </a>
           </div>
-
-          <a
-            href="#products"
-            className="btn btn-light btn-lg"
-          >
-            Shop Now
-            <i className="bi bi-arrow-right ms-2"></i>
-          </a>
-
         </div>
       </section>
 
-    </div>
+    </main>
   );
 }
 
